@@ -1,0 +1,25 @@
+// Add this object to the tailnet policy file's top level.
+// Keep OmitDefaultRegions false so official relays remain a fallback; set it
+// to true only if every client must use your relay and nothing else.
+{
+  "derpMap": {
+    "OmitDefaultRegions": false,
+    "Regions": {
+      "900": {
+        "RegionID": 900,
+        "RegionCode": "private",
+        "RegionName": "Private DERP",
+        "Nodes": [
+          {
+            "Name": "private-1",
+            "RegionID": 900,
+            "HostName": "derp.example.com",
+            "DERPPort": 443,
+            "STUNPort": 3478,
+            "CanPort80": true
+          }
+        ]
+      }
+    }
+  }
+}

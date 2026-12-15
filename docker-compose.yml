@@ -1,0 +1,84 @@
+services:
+  derper:
+    build:
+      context: .
+      args:
+        TAILSCALE_VERSION: ${TAILSCALE_VERSION:-v1.104.7}
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    image: local/tailscale-derper:${TAILSCALE_VERSION:-v1.104.7}
+    container_name: tailscale-derper
+    restart: unless-stopped
+    environment:
+      DERP_HOSTNAME: ${DERP_HOSTNAME:?Set DERP_HOSTNAME to the public DNS name of this server}
+      DERP_CERT_MODE: ${DERP_CERT_MODE:-letsencrypt}
+      DERP_ACME_EMAIL: ${DERP_ACME_EMAIL:-}
+    command:
+      - -a
+      - :443
+      - -http-port
+      - "80"
+      - -stun-port
+      - "3478"
+      - -certmode
+      - ${DERP_CERT_MODE:-letsencrypt}
+      - -certdir
+      - /var/lib/derper/certs
+      - -hostname
+      - ${DERP_HOSTNAME}
+      - -acme-email
+      - ${DERP_ACME_EMAIL:-}
+      - -c
+      - /var/lib/derper/derper.key
+      - -home
+      - blank
+      # Only nodes in this server's tailnet may connect; checked per connection
+      # against the tailscale service below, and refused if it is unreachable.
+      - -verify-clients
+      - -socket
+      - /var/run/tailscale/tailscaled.sock
+    ports:
+      # Host-side ports; the container always listens on 80/443/3478.
+      - "${DERP_HTTP_PORT:-80}:80/tcp"
+      - "${DERP_HTTPS_PORT:-443}:443/tcp"
+      - "${DERP_STUN_PORT:-3478}:3478/udp"
+    volumes:
+      - ./data:/var/lib/derper
+      - tailscale-socket:/var/run/tailscale
+    depends_on:
+      - tailscale
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Joins the tailnet so derper can tell its nodes apart from strangers.
+  # Userspace mode: no tun device, routes or iptables changes on the host.
+  tailscale:
+    image: tailscale/tailscale:${TAILSCALE_VERSION:-v1.104.7}
+    container_name: tailscale-derper-auth
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-derper}
+    environment:
+      TS_USERSPACE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      TS_AUTH_ONCE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_HOSTNAME: ${TS_HOSTNAME:-derper}
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      # Headscale users: --login-server=https://headscale.example.com
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+    volumes:
+      - ./tailscale:/var/lib/tailscale
+      - tailscale-socket:/var/run/tailscale
+
+volumes:
+  tailscale-socket:
